@@ -18,7 +18,7 @@ jobs:
       - name: Generate Device Tree with twrpdtgen
         run: |
           pip3 install twrpdtgen
-          python3 -m twrpdtgen new-boot.img
+          python3 -m twrpdtgen vendor_boot.img
           DT_DIR=$(find output -name "BoardConfig.mk" -printf "%h\n" | head -n 1)
           echo "DT_DIR=$DT_DIR" >> $GITHUB_ENV
           echo "DEVICE_NAME=$(basename "$DT_DIR")" >> $GITHUB_ENV
@@ -32,7 +32,7 @@ jobs:
           repo init --depth=1 -u https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp.git -b twrp-12.1
           repo sync -j$(nproc --all) --force-sync --no-clone-bundle --no-tags
 
-      - name: Build TWRP Boot Image
+      - name: Build TWRP Image
         run: |
           mkdir -p ~/twrp/device/$BRAND_NAME/$DEVICE_NAME
           cp -r $DT_DIR/* ~/twrp/device/$BRAND_NAME/$DEVICE_NAME/
@@ -40,11 +40,16 @@ jobs:
           export ALLOW_MISSING_DEPENDENCIES=true
           source build/envsetup.sh
           lunch twrp_${DEVICE_NAME}-eng
-          mka bootimage
-          cp out/target/product/${DEVICE_NAME}/boot.img ${{ github.workspace }}/twrp-x671-bpf.img
+          if grep -q "BOARD_MOVE_RECOVERY_RESOURCES_TO_VENDOR_BOOT := true" device/$BRAND_NAME/$DEVICE_NAME/BoardConfig.mk; then
+            mka vendorbootimage
+            cp out/target/product/${DEVICE_NAME}/vendor_boot.img ${{ github.workspace }}/twrp-x671-vendor_boot.img
+          else
+            mka bootimage
+            cp out/target/product/${DEVICE_NAME}/boot.img ${{ github.workspace }}/twrp-x671-boot.img
+          fi
 
       - name: Upload TWRP Image
         uses: actions/upload-artifact@v4
         with:
-          name: twrp-x671-bpf
-          path: twrp-x671-bpf.img
+          name: twrp-x671-image
+          path: twrp-x671-*.img
