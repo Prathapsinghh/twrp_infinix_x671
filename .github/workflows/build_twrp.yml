@@ -1,0 +1,50 @@
+name: Build TWRP for Infinix X671
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install Build Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git repo aria2 bc bison build-essential ccache curl flex g++-multilib gcc-multilib gnupg gperf imagemagick lib32ncurses5-dev lib32readline-dev lib32z1-dev liblz4-tool libncurses5 libncurses5-dev libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev python3-pip cpio
+
+      - name: Generate Device Tree with twrpdtgen
+        run: |
+          pip3 install twrpdtgen
+          python3 -m twrpdtgen new-boot.img
+          DT_DIR=$(find output -name "BoardConfig.mk" -printf "%h\n" | head -n 1)
+          echo "DT_DIR=$DT_DIR" >> $GITHUB_ENV
+          echo "DEVICE_NAME=$(basename "$DT_DIR")" >> $GITHUB_ENV
+          echo "BRAND_NAME=$(basename "$(dirname "$DT_DIR")")" >> $GITHUB_ENV
+
+      - name: Sync TWRP 12.1 Source
+        run: |
+          mkdir -p ~/twrp && cd ~/twrp
+          git config --global user.name "TWRP Builder"
+          git config --global user.email "builder@localhost"
+          repo init --depth=1 -u https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp.git -b twrp-12.1
+          repo sync -j$(nproc --all) --force-sync --no-clone-bundle --no-tags
+
+      - name: Build TWRP Boot Image
+        run: |
+          mkdir -p ~/twrp/device/$BRAND_NAME/$DEVICE_NAME
+          cp -r $DT_DIR/* ~/twrp/device/$BRAND_NAME/$DEVICE_NAME/
+          cd ~/twrp
+          export ALLOW_MISSING_DEPENDENCIES=true
+          source build/envsetup.sh
+          lunch twrp_${DEVICE_NAME}-eng
+          mka bootimage
+          cp out/target/product/${DEVICE_NAME}/boot.img ${{ github.workspace }}/twrp-x671-bpf.img
+
+      - name: Upload TWRP Image
+        uses: actions/upload-artifact@v4
+        with:
+          name: twrp-x671-bpf
+          path: twrp-x671-bpf.img
