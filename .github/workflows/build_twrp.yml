@@ -13,16 +13,185 @@ jobs:
       - name: Install Build Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y git repo aria2 bc bison build-essential ccache curl flex g++-multilib gcc-multilib gnupg gperf imagemagick lib32ncurses5-dev lib32readline-dev lib32z1-dev liblz4-tool libncurses5 libncurses5-dev libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev python3-pip cpio
+          sudo apt-get install -y git repo aria2 bc bison build-essential ccache curl flex g++-multilib gcc-multilib gnupg gperf imagemagick lib32ncurses5-dev lib32readline-dev lib32z1-dev liblz4-tool libncurses5 libncurses5-dev libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev cpio unzip
 
-      - name: Generate Device Tree with twrpdtgen
+      - name: Unpack Images & Generate Device Tree
         run: |
-          pip3 install twrpdtgen
-          python3 -m twrpdtgen vendor_boot.img
-          DT_DIR=$(find output -name "BoardConfig.mk" -printf "%h\n" | head -n 1)
-          echo "DT_DIR=$DT_DIR" >> $GITHUB_ENV
-          echo "DEVICE_NAME=$(basename "$DT_DIR")" >> $GITHUB_ENV
-          echo "BRAND_NAME=$(basename "$(dirname "$DT_DIR")")" >> $GITHUB_ENV
+          curl -sL https://github.com/topjohnwu/Magisk/releases/download/v28.1/Magisk-v28.1.apk -o magisk.apk
+          unzip -p magisk.apk lib/x86_64/libmagiskboot.so > magiskboot
+          chmod +x magiskboot
+
+          DT=~/twrp/device/infinix/x671
+          mkdir -p "$DT/prebuilt/dtb" "$DT/prebuilt/modules" "$DT/recovery/root"
+
+          mkdir -p unpack_boot && cd unpack_boot
+          ../magiskboot unpack ../new-boot.img
+          cp kernel "$DT/prebuilt/kernel"
+          cd ..
+
+          mkdir -p unpack_vboot && cd unpack_vboot
+          ../magiskboot unpack ../vendor_boot.img 2>&1 | tee ../vboot_info.txt
+          if [ -f dtb ]; then
+            cp dtb "$DT/prebuilt/dtb/dtb.img"
+          elif [ -f kernel_dtb ]; then
+            cp kernel_dtb "$DT/prebuilt/dtb/dtb.img"
+          fi
+          if [ -f ramdisk.cpio ]; then
+            mkdir vram && cd vram
+            cpio -idm < ../ramdisk.cpio || true
+            find . -name "*.ko" -exec cp {} "$DT/prebuilt/modules/" \; || true
+            cd ..
+          fi
+          cd ..
+
+          PAGESIZE=$(grep -oP 'PAGESIZE\s+\[\K[0-9]+' vboot_info.txt | head -n 1)
+          PAGESIZE=${PAGESIZE:-4096}
+          CMDLINE=$(grep -oP 'CMDLINE\s+\[\K[^\]]+' vboot_info.txt | head -n 1)
+          CMDLINE=${CMDLINE:-"bootopt=64S3,32N2,64N2"}
+
+          cat << 'EOF' > "$DT/Android.mk"
+          LOCAL_PATH := $(call my-dir)
+          ifeq ($(TARGET_DEVICE),x671)
+          include $(call all-subdir-makefiles,$(LOCAL_PATH))
+          endif
+          EOF
+
+          cat << 'EOF' > "$DT/AndroidProducts.mk"
+          PRODUCT_MAKEFILES := \
+              $(LOCAL_DIR)/twrp_x671.mk
+
+          COMMON_LUNCH_CHOICES := \
+              twrp_x671-eng
+          EOF
+
+          cat << 'EOF' > "$DT/twrp_x671.mk"
+          $(call inherit-product, $(SRC_TARGET_DIR)/product/core_64_bit.mk)
+          $(call inherit-product, $(SRC_TARGET_DIR)/product/full_base_telephony.mk)
+          $(call inherit-product, $(SRC_TARGET_DIR)/product/languages_full.mk)
+          $(call inherit-product, vendor/twrp/config/common.mk)
+          $(call inherit-product, device/infinix/x671/device.mk)
+
+          PRODUCT_DEVICE := x671
+          PRODUCT_NAME := twrp_x671
+          PRODUCT_BRAND := Infinix
+          PRODUCT_MODEL := Infinix X671
+          PRODUCT_MANUFACTURER := INFINIX
+          EOF
+
+          cat << 'EOF' > "$DT/device.mk"
+          LOCAL_PATH := device/infinix/x671
+
+          AB_OTA_POSTINSTALL_CONFIG += \
+              RUN_POSTINSTALL_system=true \
+              POSTINSTALL_PATH_system=system/bin/otapreopt_script \
+              FILESYSTEM_TYPE_system=ext4 \
+              POSTINSTALL_OPTIONAL_system=true
+
+          PRODUCT_PACKAGES += \
+              otapreopt_script \
+              update_engine \
+              update_engine_sideload \
+              update_verifier
+
+          PRODUCT_COPY_FILES += \
+              $(LOCAL_PATH)/recovery.fstab:$(TARGET_COPY_OUT_RECOVERY)/root/system/etc/recovery.fstab
+          EOF
+
+          for ko in "$DT/prebuilt/modules"/*.ko; do
+            if [ -f "$ko" ]; then
+              koname=$(basename "$ko")
+              echo "PRODUCT_COPY_FILES += \$(LOCAL_PATH)/prebuilt/modules/$koname:\$(TARGET_COPY_OUT_RECOVERY)/root/lib/modules/$koname" >> "$DT/device.mk"
+            fi
+          done
+
+          cat << EOF > "$DT/BoardConfig.mk"
+          DEVICE_PATH := device/infinix/x671
+
+          TARGET_ARCH := arm64
+          TARGET_ARCH_VARIANT := armv8-a
+          TARGET_CPU_ABI := arm64-v8a
+          TARGET_CPU_ABI2 :=
+          TARGET_CPU_VARIANT := generic
+          TARGET_CPU_VARIANT_RUNTIME := cortex-a76
+
+          TARGET_2ND_ARCH := arm
+          TARGET_2ND_ARCH_VARIANT := armv8-a
+          TARGET_2ND_CPU_ABI := armeabi-v7a
+          TARGET_2ND_CPU_ABI2 := armeabi
+          TARGET_2ND_CPU_VARIANT := generic
+          TARGET_2ND_CPU_VARIANT_RUNTIME := cortex-a55
+
+          TARGET_BOOTLOADER_BOARD_NAME := x671
+          TARGET_NO_BOOTLOADER := true
+          BOARD_USES_MTK_HARDWARE := true
+
+          BOARD_BOOT_HEADER_VERSION := 4
+          BOARD_KERNEL_PAGESIZE := $PAGESIZE
+          BOARD_KERNEL_BASE := 0x40078000
+          BOARD_KERNEL_OFFSET := 0x00008000
+          BOARD_RAMDISK_OFFSET := 0x11088000
+          BOARD_TAGS_OFFSET := 0x07c08000
+          BOARD_DTB_OFFSET := 0x07c08000
+          BOARD_KERNEL_CMDLINE := $CMDLINE
+          BOARD_MKBOOTIMG_ARGS += --header_version \$(BOARD_BOOT_HEADER_VERSION) --dtb_offset \$(BOARD_DTB_OFFSET) --ramdisk_offset \$(BOARD_RAMDISK_OFFSET) --tags_offset \$(BOARD_TAGS_OFFSET)
+
+          TARGET_PREBUILT_KERNEL := \$(DEVICE_PATH)/prebuilt/kernel
+          BOARD_USES_GENERIC_KERNEL_IMAGE := true
+          BOARD_MOVE_RECOVERY_RESOURCES_TO_VENDOR_BOOT := true
+          BOARD_INCLUDE_RECOVERY_DTBO := false
+          EOF
+
+          if [ -f "$DT/prebuilt/dtb/dtb.img" ]; then
+            echo "BOARD_INCLUDE_DTB_IN_BOOTIMG := true" >> "$DT/BoardConfig.mk"
+            echo "BOARD_PREBUILT_DTBIMAGE_DIR := \$(DEVICE_PATH)/prebuilt/dtb" >> "$DT/BoardConfig.mk"
+          fi
+
+          cat << 'EOF' >> "$DT/BoardConfig.mk"
+          BOARD_BOOTIMAGE_PARTITION_SIZE := 67108864
+          BOARD_VENDOR_BOOTIMAGE_PARTITION_SIZE := 67108864
+          BOARD_FLASH_BLOCK_SIZE := 262144
+
+          BOARD_HAS_LARGE_FILESYSTEM := true
+          TARGET_USERIMAGES_USE_EXT4 := true
+          TARGET_USERIMAGES_USE_F2FS := true
+          AB_OTA_UPDATER := true
+
+          TW_THEME := portrait_hdpi
+          RECOVERY_SDCARD_ON_DATA := true
+          TARGET_RECOVERY_PIXEL_FORMAT := RGBX_8888
+          TW_EXCLUDE_DEFAULT_USB_INIT := true
+          TW_EXTRA_LANGUAGES := true
+          TW_INCLUDE_NTFS_3G := true
+          TW_USE_TOOLBOX := true
+          TW_INPUT_BLACKLIST := "hbtp_vm"
+          TW_BRIGHTNESS_PATH := "/sys/class/leds/lcd-backlight/brightness"
+          TW_MAX_BRIGHTNESS := 255
+          TW_DEFAULT_BRIGHTNESS := 120
+          TW_NO_SCREEN_BLANK := true
+          TW_EXCLUDE_APEX := true
+          TW_LOAD_VENDOR_BOOT_MODULES := true
+          EOF
+
+          cat << 'EOF' > "$DT/recovery.fstab"
+          # mount point    fstype    device                                          flags
+          system           /system           ext4    ro,barrier=1                    wait,slotselect,logical,first_stage_mount
+          vendor           /vendor           ext4    ro,barrier=1                    wait,slotselect,logical,first_stage_mount
+          product          /product          ext4    ro,barrier=1                    wait,slotselect,logical,first_stage_mount
+          odm              /odm              ext4    ro,barrier=1                    wait,slotselect,logical,first_stage_mount
+          /dev/block/by-name/metadata        /metadata       ext4    noatime,nosuid,nodev,discard    wait,check,formattable
+          /dev/block/by-name/userdata        /data           f2fs    noatime,nosuid,nodev,discard,inlinecrypt    wait,check,formattable,fileencryption=aes-256-xts:aes-256-cts:v2+inlinecrypt_optimized
+          /dev/block/by-name/boot            /boot           emmc    defaults        slotselect,backup=1,flashimg=1
+          /dev/block/by-name/vendor_boot     /vendor_boot    emmc    defaults        slotselect,backup=1,flashimg=1
+          /dev/block/by-name/dtbo            /dtbo           emmc    defaults        slotselect,backup=1,flashimg=1
+          /dev/block/by-name/vbmeta          /vbmeta         emmc    defaults        slotselect,backup=1,flashimg=1
+          /dev/block/by-name/vbmeta_system   /vbmeta_system  emmc    defaults        slotselect,backup=1,flashimg=1
+          /dev/block/by-name/vbmeta_vendor   /vbmeta_vendor  emmc    defaults        slotselect,backup=1,flashimg=1
+          /dev/block/by-name/nvram           /nvram          emmc    defaults        backup=1
+          /dev/block/by-name/nvdata          /nvdata         ext4    defaults        backup=1
+          /dev/block/by-name/persist         /persist        ext4    defaults        backup=1
+          /dev/block/mmcblk1p1               /external_sd    vfat    nosuid,nodev    defaults,display="MicroSD";storage;wipeingui;removable
+          /dev/block/sda1                    /usb_otg        vfat    nosuid,nodev    defaults,display="USB-OTG";storage;wipeingui;removable
+          EOF
 
       - name: Sync TWRP 12.1 Source
         run: |
@@ -32,24 +201,17 @@ jobs:
           repo init --depth=1 -u https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp.git -b twrp-12.1
           repo sync -j$(nproc --all) --force-sync --no-clone-bundle --no-tags
 
-      - name: Build TWRP Image
+      - name: Build TWRP Vendor Boot Image
         run: |
-          mkdir -p ~/twrp/device/$BRAND_NAME/$DEVICE_NAME
-          cp -r $DT_DIR/* ~/twrp/device/$BRAND_NAME/$DEVICE_NAME/
           cd ~/twrp
           export ALLOW_MISSING_DEPENDENCIES=true
           source build/envsetup.sh
-          lunch twrp_${DEVICE_NAME}-eng
-          if grep -q "BOARD_MOVE_RECOVERY_RESOURCES_TO_VENDOR_BOOT := true" device/$BRAND_NAME/$DEVICE_NAME/BoardConfig.mk; then
-            mka vendorbootimage
-            cp out/target/product/${DEVICE_NAME}/vendor_boot.img ${{ github.workspace }}/twrp-x671-vendor_boot.img
-          else
-            mka bootimage
-            cp out/target/product/${DEVICE_NAME}/boot.img ${{ github.workspace }}/twrp-x671-boot.img
-          fi
+          lunch twrp_x671-eng
+          mka vendorbootimage
+          cp out/target/product/x671/vendor_boot.img ${{ github.workspace }}/twrp-x671-vendor_boot.img
 
       - name: Upload TWRP Image
         uses: actions/upload-artifact@v4
         with:
-          name: twrp-x671-image
-          path: twrp-x671-*.img
+          name: twrp-x671-vendor_boot
+          path: twrp-x671-vendor_boot.img
