@@ -27,15 +27,16 @@ jobs:
           mkdir -p unpack_boot && cd unpack_boot
           ../magiskboot unpack ../new-boot.img
           cp kernel "$DT/prebuilt/kernel"
+          for f in dtb kernel_dtb; do
+            if [ -f "$f" ]; then cp "$f" "$DT/prebuilt/dtb/dtb.img"; fi
+          done
           cd ..
 
           mkdir -p unpack_vboot && cd unpack_vboot
           ../magiskboot unpack ../vendor_boot.img 2>&1 | tee ../vboot_info.txt
-          if [ -f dtb ]; then
-            cp dtb "$DT/prebuilt/dtb/dtb.img"
-          elif [ -f kernel_dtb ]; then
-            cp kernel_dtb "$DT/prebuilt/dtb/dtb.img"
-          fi
+          for f in dtb kernel_dtb; do
+            if [ -f "$f" ]; then cp "$f" "$DT/prebuilt/dtb/dtb.img"; fi
+          done
           for cpio_file in *.cpio; do
             if [ -f "$cpio_file" ]; then
               mkdir -p vram && cd vram
@@ -45,6 +46,39 @@ jobs:
             fi
           done
           cd ..
+
+          if [ ! -s "$DT/prebuilt/dtb/dtb.img" ]; then
+            python3 - "$DT/prebuilt/dtb/dtb.img" << 'PYEOF'
+import struct, sys
+
+out_path = sys.argv[1]
+magic = b'\xd0\x0d\xfe\xed'
+found = bytearray()
+
+for fname in ['vendor_boot.img', 'new-boot.img', 'unpack_boot/kernel']:
+    try:
+        data = open(fname, 'rb').read()
+    except Exception:
+        continue
+    pos = 0
+    while True:
+        idx = data.find(magic, pos)
+        if idx == -1 or idx + 20 > len(data):
+            break
+        _, totalsize, off_struct, off_strings, off_rsv = struct.unpack('>5I', data[idx:idx+20])
+        if 4096 <= totalsize <= 10485760 and idx + totalsize <= len(data) and off_struct < totalsize and off_strings < totalsize:
+            found.extend(data[idx:idx+totalsize])
+            pos = idx + totalsize
+        else:
+            pos = idx + 4
+    if found:
+        break
+
+if found:
+    open(out_path, 'wb').write(found)
+    print(f"Extracted DTB: {len(found)} bytes")
+PYEOF
+          fi
 
           PAGESIZE=$(grep -oP 'PAGESIZE\s+\[\K[0-9]+' vboot_info.txt | head -n 1)
           PAGESIZE=${PAGESIZE:-4096}
@@ -67,11 +101,10 @@ jobs:
           EOF
 
           cat << 'EOF' > "$DT/twrp_x671.mk"
-          $(call inherit-product, $(SRC_TARGET_DIR)/product/core_64_bit.mk)
-          $(call inherit-product, $(SRC_TARGET_DIR)/product/base.mk)
-          $(call inherit-product, $(SRC_TARGET_DIR)/product/languages_full.mk)
-          $(call inherit-product, vendor/twrp/config/common.mk)
-          $(call inherit-product, device/infinix/x671/device.mk)
+          $(call inherit-product,$(SRC_TARGET_DIR)/product/core_64_bit.mk)
+          $(call inherit-product,$(SRC_TARGET_DIR)/product/base.mk)
+          $(call inherit-product,$(SRC_TARGET_DIR)/product/languages_full.mk)
+          $(call inherit-product, vendor/twrp/config/common.mk)$(call inherit-product, device/infinix/x671/device.mk)
 
           PRODUCT_DEVICE := x671
           PRODUCT_NAME := twrp_x671
@@ -141,12 +174,9 @@ jobs:
           BOARD_USES_GENERIC_KERNEL_IMAGE := true
           BOARD_MOVE_RECOVERY_RESOURCES_TO_VENDOR_BOOT := true
           BOARD_INCLUDE_RECOVERY_DTBO := false
+          BOARD_INCLUDE_DTB_IN_BOOTIMG := true
+          BOARD_PREBUILT_DTBIMAGE_DIR := \$(DEVICE_PATH)/prebuilt/dtb
           EOF
-
-          if [ -f "$DT/prebuilt/dtb/dtb.img" ]; then
-            echo "BOARD_INCLUDE_DTB_IN_BOOTIMG := true" >> "$DT/BoardConfig.mk"
-            echo "BOARD_PREBUILT_DTBIMAGE_DIR := \$(DEVICE_PATH)/prebuilt/dtb" >> "$DT/BoardConfig.mk"
-          fi
 
           cat << 'EOF' >> "$DT/BoardConfig.mk"
           BOARD_BOOTIMAGE_PARTITION_SIZE := 67108864
@@ -209,31 +239,4 @@ jobs:
           /dev/block/by-name/vbmeta_vendor   /vbmeta_vendor  emmc    defaults        slotselect,backup=1,flashimg=1
           /dev/block/by-name/nvram           /nvram          emmc    defaults        backup=1
           /dev/block/by-name/nvdata          /nvdata         ext4    defaults        backup=1
-          /dev/block/by-name/persist         /persist        ext4    defaults        backup=1
-          /dev/block/mmcblk1p1               /external_sd    vfat    nosuid,nodev    defaults,display="MicroSD";storage;wipeingui;removable
-          /dev/block/sda1                    /usb_otg        vfat    nosuid,nodev    defaults,display="USB-OTG";storage;wipeingui;removable
-          EOF
-
-      - name: Sync TWRP 12.1 Source
-        run: |
-          mkdir -p ~/twrp && cd ~/twrp
-          git config --global user.name "TWRP Builder"
-          git config --global user.email "builder@localhost"
-          repo init --depth=1 -u https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp.git -b twrp-12.1
-          repo sync -j$(nproc --all) --force-sync --no-clone-bundle --no-tags
-
-      - name: Build TWRP Vendor Boot Image
-        run: |
-          cd ~/twrp
-          sed -i 's/rsync -a --exclude=sdcard/rsync -a --force --exclude=sdcard/g' build/make/core/Makefile
-          export ALLOW_MISSING_DEPENDENCIES=true
-          source build/envsetup.sh
-          lunch twrp_x671-eng
-          mka vendorbootimage
-          cp out/target/product/x671/vendor_boot.img ${{ github.workspace }}/twrp-x671-vendor_boot.img
-
-      - name: Upload TWRP Image
-        uses: actions/upload-artifact@v4
-        with:
-          name: twrp-x671-vendor_boot
-          path: twrp-x671-vendor_boot.img
+          /dev/block/by-name/persist         /persist        ext4    defaults        backup
