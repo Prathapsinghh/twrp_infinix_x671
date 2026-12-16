@@ -36,12 +36,14 @@ jobs:
           elif [ -f kernel_dtb ]; then
             cp kernel_dtb "$DT/prebuilt/dtb/dtb.img"
           fi
-          if [ -f ramdisk.cpio ]; then
-            mkdir vram && cd vram
-            cpio -idm < ../ramdisk.cpio || true
-            find . -name "*.ko" -exec cp {} "$DT/prebuilt/modules/" \; || true
-            cd ..
-          fi
+          for cpio_file in *.cpio; do
+            if [ -f "$cpio_file" ]; then
+              mkdir -p vram && cd vram
+              cpio -idm < "../$cpio_file" || true
+              find . -name "*.ko" -exec cp {} "$DT/prebuilt/modules/" \; || true
+              cd ..
+            fi
+          done
           cd ..
 
           PAGESIZE=$(grep -oP 'PAGESIZE\s+\[\K[0-9]+' vboot_info.txt | head -n 1)
@@ -133,6 +135,7 @@ jobs:
           BOARD_TAGS_OFFSET := 0x07c08000
           BOARD_DTB_OFFSET := 0x07c08000
           BOARD_KERNEL_CMDLINE := $CMDLINE
+          BOARD_MKBOOTIMG_ARGS += --header_version 4 --kernel_offset 0x00008000 --ramdisk_offset 0x11088000 --tags_offset 0x07c08000 --dtb_offset 0x07c08000
 
           TARGET_PREBUILT_KERNEL := \$(DEVICE_PATH)/prebuilt/kernel
           BOARD_USES_GENERIC_KERNEL_IMAGE := true
