@@ -203,6 +203,7 @@ jobs:
           TARGET_PREBUILT_KERNEL := \$(DEVICE_PATH)/prebuilt/kernel
           BOARD_USES_GENERIC_KERNEL_IMAGE := true
           BOARD_MOVE_RECOVERY_RESOURCES_TO_VENDOR_BOOT := true
+          BOARD_INCLUDE_RECOVERY_RAMDISK_IN_VENDOR_BOOT := true
           BOARD_INCLUDE_RECOVERY_DTBO := false
           BOARD_INCLUDE_DTB_IN_BOOTIMG := true
           BOARD_PREBUILT_DTBIMAGE_DIR := \$(DEVICE_PATH)/prebuilt/dtb
@@ -291,6 +292,12 @@ jobs:
           lunch twrp_x671-eng
           mka vendorbootimage
           cp out/target/product/x671/vendor_boot.img ${{ github.workspace }}/twrp-x671-vendor_boot.img
+          ls -lh ${{ github.workspace }}/twrp-x671-vendor_boot.img
+          SIZE=$(stat -c%s "${{ github.workspace }}/twrp-x671-vendor_boot.img")
+          if [ "$SIZE" -lt 15000000 ]; then
+            echo "ERROR: vendor_boot.img is too small ($SIZE bytes)"
+            exit 1
+          fi
 
       - name: Upload TWRP Image
         uses: actions/upload-artifact@v4
