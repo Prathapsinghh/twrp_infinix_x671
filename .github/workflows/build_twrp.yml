@@ -66,7 +66,7 @@ jobs:
 
           cat << 'EOF' > "$DT/twrp_x671.mk"
           $(call inherit-product, $(SRC_TARGET_DIR)/product/core_64_bit.mk)
-          $(call inherit-product, $(SRC_TARGET_DIR)/product/full_base_telephony.mk)
+          $(call inherit-product, $(SRC_TARGET_DIR)/product/base.mk)
           $(call inherit-product, $(SRC_TARGET_DIR)/product/languages_full.mk)
           $(call inherit-product, vendor/twrp/config/common.mk)
           $(call inherit-product, device/infinix/x671/device.mk)
@@ -153,6 +153,14 @@ jobs:
           BOARD_HAS_LARGE_FILESYSTEM := true
           TARGET_USERIMAGES_USE_EXT4 := true
           TARGET_USERIMAGES_USE_F2FS := true
+          BOARD_SYSTEMIMAGE_FILE_SYSTEM_TYPE := ext4
+          BOARD_VENDORIMAGE_FILE_SYSTEM_TYPE := ext4
+          BOARD_PRODUCTIMAGE_FILE_SYSTEM_TYPE := ext4
+          BOARD_ODMIMAGE_FILE_SYSTEM_TYPE := ext4
+          TARGET_COPY_OUT_VENDOR := vendor
+          TARGET_COPY_OUT_PRODUCT := product
+          TARGET_COPY_OUT_ODM := odm
+
           AB_OTA_UPDATER := true
           AB_OTA_PARTITIONS += \
               boot \
@@ -214,6 +222,7 @@ jobs:
       - name: Build TWRP Vendor Boot Image
         run: |
           cd ~/twrp
+          sed -i 's/rsync -a --exclude=sdcard/rsync -a --force --exclude=sdcard/g' build/make/core/Makefile
           export ALLOW_MISSING_DEPENDENCIES=true
           source build/envsetup.sh
           lunch twrp_x671-eng
