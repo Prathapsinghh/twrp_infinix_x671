@@ -28,14 +28,14 @@ jobs:
           ../magiskboot unpack ../new-boot.img
           cp kernel "$DT/prebuilt/kernel"
           for f in dtb kernel_dtb; do
-            if [ -f "$f" ]; then cp "$f" "$DT/prebuilt/dtb/dtb.img"; fi
+            if [ -f "$f" ]; then cp "$f" "$DT/prebuilt/dtb/mt6833.dtb"; fi
           done
           cd ..
 
           mkdir -p unpack_vboot && cd unpack_vboot
           ../magiskboot unpack ../vendor_boot.img 2>&1 | tee ../vboot_info.txt
           for f in dtb kernel_dtb; do
-            if [ -f "$f" ]; then cp "$f" "$DT/prebuilt/dtb/dtb.img"; fi
+            if [ -f "$f" ]; then cp "$f" "$DT/prebuilt/dtb/mt6833.dtb"; fi
           done
           for cpio_file in *.cpio; do
             if [ -f "$cpio_file" ]; then
@@ -47,8 +47,8 @@ jobs:
           done
           cd ..
 
-          if [ ! -s "$DT/prebuilt/dtb/dtb.img" ]; then
-            python3 - "$DT/prebuilt/dtb/dtb.img" << 'PYEOF'
+          if [ ! -s "$DT/prebuilt/dtb/mt6833.dtb" ]; then
+            python3 - "$DT/prebuilt/dtb/mt6833.dtb" << 'PYEOF'
           import struct, sys, zlib
 
           out_path = sys.argv[1]
@@ -106,8 +106,8 @@ jobs:
           PYEOF
           fi
 
-          ls -lh "$DT/prebuilt/dtb/dtb.img"
-          test -s "$DT/prebuilt/dtb/dtb.img"
+          ls -lh "$DT/prebuilt/dtb/mt6833.dtb"
+          test -s "$DT/prebuilt/dtb/mt6833.dtb"
 
           PAGESIZE=$(grep -oP 'PAGESIZE\s+\[\K[0-9]+' vboot_info.txt | head -n 1)
           PAGESIZE=${PAGESIZE:-4096}
