@@ -49,35 +49,35 @@ jobs:
 
           if [ ! -s "$DT/prebuilt/dtb/dtb.img" ]; then
             python3 - "$DT/prebuilt/dtb/dtb.img" << 'PYEOF'
-import struct, sys
+          import struct, sys
 
-out_path = sys.argv[1]
-magic = b'\xd0\x0d\xfe\xed'
-found = bytearray()
+          out_path = sys.argv[1]
+          magic = b'\xd0\x0d\xfe\xed'
+          found = bytearray()
 
-for fname in ['vendor_boot.img', 'new-boot.img', 'unpack_boot/kernel']:
-    try:
-        data = open(fname, 'rb').read()
-    except Exception:
-        continue
-    pos = 0
-    while True:
-        idx = data.find(magic, pos)
-        if idx == -1 or idx + 20 > len(data):
-            break
-        _, totalsize, off_struct, off_strings, off_rsv = struct.unpack('>5I', data[idx:idx+20])
-        if 4096 <= totalsize <= 10485760 and idx + totalsize <= len(data) and off_struct < totalsize and off_strings < totalsize:
-            found.extend(data[idx:idx+totalsize])
-            pos = idx + totalsize
-        else:
-            pos = idx + 4
-    if found:
-        break
+          for fname in ['vendor_boot.img', 'new-boot.img', 'unpack_boot/kernel']:
+              try:
+                  data = open(fname, 'rb').read()
+              except Exception:
+                  continue
+              pos = 0
+              while True:
+                  idx = data.find(magic, pos)
+                  if idx == -1 or idx + 20 > len(data):
+                      break
+                  _, totalsize, off_struct, off_strings, off_rsv = struct.unpack('>5I', data[idx:idx+20])
+                  if 4096 <= totalsize <= 10485760 and idx + totalsize <= len(data) and off_struct < totalsize and off_strings < totalsize:
+                      found.extend(data[idx:idx+totalsize])
+                      pos = idx + totalsize
+                  else:
+                      pos = idx + 4
+              if found:
+                  break
 
-if found:
-    open(out_path, 'wb').write(found)
-    print(f"Extracted DTB: {len(found)} bytes")
-PYEOF
+          if found:
+              open(out_path, 'wb').write(found)
+              print(f"Extracted DTB: {len(found)} bytes")
+          PYEOF
           fi
 
           PAGESIZE=$(grep -oP 'PAGESIZE\s+\[\K[0-9]+' vboot_info.txt | head -n 1)
@@ -101,11 +101,10 @@ PYEOF
           EOF
 
           cat << 'EOF' > "$DT/twrp_x671.mk"
-          $(call inherit-product, $(SRC_TARGET_DIR)/product/core_64_bit.mk)
-          $(call inherit-product, $(SRC_TARGET_DIR)/product/base.mk)
-          $(call inherit-product, $(SRC_TARGET_DIR)/product/languages_full.mk)
-          $(call inherit-product, vendor/twrp/config/common.mk)
-          $(call inherit-product, device/infinix/x671/device.mk)
+          $(call inherit-product,$(SRC_TARGET_DIR)/product/core_64_bit.mk)
+          $(call inherit-product,$(SRC_TARGET_DIR)/product/base.mk)
+          $(call inherit-product,$(SRC_TARGET_DIR)/product/languages_full.mk)
+          $(call inherit-product, vendor/twrp/config/common.mk)$(call inherit-product, device/infinix/x671/device.mk)
 
           PRODUCT_DEVICE := x671
           PRODUCT_NAME := twrp_x671
